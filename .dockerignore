@@ -13,4 +13,3 @@ bun.lock
 DEPLOY.md
 docker-compose.yml
 Dockerfile
-nginx.conf
