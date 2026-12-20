@@ -1,0 +1,197 @@
+rules_version = '2';
+service cloud.firestore {
+  match /databases/{database}/documents {
+    // Global default-deny safety net
+    match /{document=**} {
+      allow read, write: if false;
+    }
+
+    function isValidId(id) {
+      return id is string && id.size() >= 1 && id.size() <= 128 && id.matches('^[a-zA-Z0-9_\\-]+$');
+    }
+
+    function incoming() {
+      return request.resource.data;
+    }
+
+    function existing() {
+      return resource.data;
+    }
+
+    function isSignedIn() {
+      return request.auth != null;
+    }
+
+    function isVerified() {
+      return isSignedIn() && request.auth.token.email_verified == true;
+    }
+
+    function isValidCategory(cat) {
+      return cat in ['diskusi', 'tips', 'build', 'counter', 'pertanyaan'];
+    }
+
+    function isValidForumPost(data) {
+      return data.keys().hasAll([
+          'gameId', 'category', 'title', 'body',
+          'authorId', 'authorName', 'isPublic',
+          'likesCount', 'repliesCount', 'createdAt', 'updatedAt'
+        ])
+        && data.keys().hasOnly([
+          'gameId', 'category', 'title', 'body',
+          'authorId', 'authorName', 'isPublic',
+          'likesCount', 'repliesCount', 'createdAt', 'updatedAt'
+        ])
+        && isValidId(data.gameId)
+        && data.gameId.size() <= 64
+        && data.category is string && isValidCategory(data.category)
+        && data.title is string && data.title.size() >= 4 && data.title.size() <= 140
+        && data.body is string && data.body.size() >= 10 && data.body.size() <= 4000
+        && isValidId(data.authorId)
+        && data.authorName is string && data.authorName.size() >= 1 && data.authorName.size() <= 80
+        && data.isPublic is bool && data.isPublic == true
+        && data.likesCount is int && data.likesCount >= 0 && data.likesCount <= 1000000
+        && data.repliesCount is int && data.repliesCount >= 0 && data.repliesCount <= 1000000
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp;
+    }
+
+    function isValidForumReply(data, postId) {
+      return data.keys().hasAll(['postId', 'body', 'authorId', 'authorName', 'isPublic', 'createdAt'])
+        && data.keys().hasOnly(['postId', 'body', 'authorId', 'authorName', 'isPublic', 'createdAt'])
+        && data.postId == postId
+        && isValidId(data.postId)
+        && data.body is string && data.body.size() >= 2 && data.body.size() <= 2000
+        && isValidId(data.authorId)
+        && data.authorName is string && data.authorName.size() >= 1 && data.authorName.size() <= 80
+        && data.isPublic is bool && data.isPublic == true
+        && data.createdAt is timestamp;
+    }
+
+    function isValidForumLike(data, userId, postId) {
+      return data.keys().hasAll(['userId', 'postId', 'createdAt'])
+        && data.keys().hasOnly(['userId', 'postId', 'createdAt'])
+        && data.userId == userId
+        && data.postId == postId
+        && isValidId(data.userId)
+        && isValidId(data.postId)
+        && data.createdAt is timestamp;
+    }
+
+    function isValidBookmark(data, userId) {
+      return data.keys().hasAll(['userId', 'itemType', 'itemId', 'gameId', 'title', 'createdAt'])
+        && data.keys().hasOnly(['userId', 'itemType', 'itemId', 'gameId', 'title', 'subtitle', 'createdAt'])
+        && data.userId == userId
+        && data.itemType in ['game', 'guide', 'recipe', 'counter', 'post']
+        && isValidId(data.itemId)
+        && isValidId(data.gameId)
+        && data.gameId.size() <= 64
+        && data.title is string && data.title.size() >= 1 && data.title.size() <= 140
+        && (!('subtitle' in data) || (data.subtitle is string && data.subtitle.size() <= 160))
+        && data.createdAt is timestamp;
+    }
+
+    match /forum_posts/{postId} {
+      // Public non-PII community forum threads
+      allow get: if isValidId(postId) && existing().isPublic == true;
+      allow list: if resource.data.isPublic == true;
+
+      allow create: if isVerified()
+        && isValidId(postId)
+        && isValidForumPost(incoming())
+        && incoming().authorId == request.auth.uid
+        && incoming().likesCount == 0
+        && incoming().repliesCount == 0
+        && incoming().createdAt == request.time
+        && incoming().updatedAt == request.time;
+
+      allow update: if isVerified()
+        && isValidId(postId)
+        && isValidForumPost(incoming())
+        && incoming().authorId == existing().authorId
+        && incoming().gameId == existing().gameId
+        && incoming().createdAt == existing().createdAt
+        && incoming().updatedAt == request.time
+        && (
+          // Action: Author edits title, body, or category
+          (existing().authorId == request.auth.uid
+            && incoming().diff(existing()).affectedKeys().hasOnly(['title', 'body', 'category', 'updatedAt']))
+          ||
+          // Action: Atomic like increment synced with /likes/{uid}
+          (incoming().diff(existing()).affectedKeys().hasOnly(['likesCount', 'updatedAt'])
+            && incoming().likesCount == existing().likesCount + 1
+            && !exists(/databases/$(database)/documents/forum_posts/$(postId)/likes/$(request.auth.uid))
+            && existsAfter(/databases/$(database)/documents/forum_posts/$(postId)/likes/$(request.auth.uid)))
+          ||
+          // Action: Atomic unlike decrement synced with /likes/{uid}
+          (incoming().diff(existing()).affectedKeys().hasOnly(['likesCount', 'updatedAt'])
+            && incoming().likesCount == existing().likesCount - 1
+            && exists(/databases/$(database)/documents/forum_posts/$(postId)/likes/$(request.auth.uid))
+            && !existsAfter(/databases/$(database)/documents/forum_posts/$(postId)/likes/$(request.auth.uid)))
+          ||
+          // Action: Atomic reply count increment
+          (incoming().diff(existing()).affectedKeys().hasOnly(['repliesCount', 'updatedAt'])
+            && incoming().repliesCount == existing().repliesCount + 1)
+          ||
+          // Action: Atomic reply count decrement
+          (incoming().diff(existing()).affectedKeys().hasOnly(['repliesCount', 'updatedAt'])
+            && incoming().repliesCount == existing().repliesCount - 1)
+        );
+
+      allow delete: if isVerified()
+        && isValidId(postId)
+        && existing().authorId == request.auth.uid;
+
+      match /replies/{replyId} {
+        allow get: if isValidId(postId) && isValidId(replyId) && existing().isPublic == true;
+        allow list: if resource.data.isPublic == true;
+
+        allow create: if isVerified()
+          && isValidId(postId)
+          && isValidId(replyId)
+          && isValidForumReply(incoming(), postId)
+          && incoming().authorId == request.auth.uid
+          && incoming().createdAt == request.time
+          && exists(/databases/$(database)/documents/forum_posts/$(postId));
+
+        allow delete: if isVerified()
+          && isValidId(postId)
+          && isValidId(replyId)
+          && existing().authorId == request.auth.uid;
+      }
+
+      match /likes/{userId} {
+        allow get: if isSignedIn() && isValidId(postId) && isValidId(userId) && request.auth.uid == userId;
+
+        allow create: if isVerified()
+          && isValidId(postId)
+          && isValidId(userId)
+          && request.auth.uid == userId
+          && isValidForumLike(incoming(), userId, postId)
+          && incoming().createdAt == request.time
+          && exists(/databases/$(database)/documents/forum_posts/$(postId));
+
+        allow delete: if isVerified()
+          && isValidId(postId)
+          && isValidId(userId)
+          && request.auth.uid == userId;
+      }
+    }
+
+    match /users/{userId}/bookmarks/{bookmarkId} {
+      allow get: if isSignedIn() && isValidId(userId) && isValidId(bookmarkId) && request.auth.uid == userId;
+      allow list: if isSignedIn() && resource.data.userId == request.auth.uid;
+
+      allow create: if isVerified()
+        && isValidId(userId)
+        && isValidId(bookmarkId)
+        && request.auth.uid == userId
+        && isValidBookmark(incoming(), userId)
+        && incoming().createdAt == request.time;
+
+      allow delete: if isVerified()
+        && isValidId(userId)
+        && isValidId(bookmarkId)
+        && request.auth.uid == userId;
+    }
+  }
+}

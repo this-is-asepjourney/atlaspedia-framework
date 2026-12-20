@@ -1,0 +1,6 @@
+{
+  "name": "AtlasPedia",
+  "description": "Portal panduan game lengkap dengan pencarian cepat, counter game aksi, kalkulator damage dan profit farming RPG, peta interaktif open world, resep crafting, serta forum diskusi komunitas.",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}
