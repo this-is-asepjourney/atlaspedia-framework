@@ -24,7 +24,7 @@ cd atlaspedia-framework
 docker compose up -d --build
 ```
 
-Secara default aplikasi berjalan di port **8080** (`http://IP_VPS:8080`).
+Secara default aplikasi berjalan di port **3105** (`http://IP_VPS:3105`).
 - Jika ingin langsung di port **80**:
   ```bash
   APP_PORT=80 docker compose up -d --build
@@ -32,7 +32,7 @@ Secara default aplikasi berjalan di port **8080** (`http://IP_VPS:8080`).
 - Cek status & healthcheck:
   ```bash
   docker compose ps
-  curl -I http://127.0.0.1:8080/healthz
+  curl -I http://127.0.0.1:3105/healthz
   ```
 
 ### 3. Pasang Domain & HTTPS (Nginx Reverse Proxy + Certbot)
@@ -47,7 +47,7 @@ server {
     server_name atlaspedia.domainmu.com;
 
     location / {
-        proxy_pass http://127.0.0.1:8080;
+        proxy_pass http://127.0.0.1:3105;
         proxy_http_version 1.1;
         proxy_set_header Host $host;
         proxy_set_header X-Real-IP $remote_addr;
@@ -128,8 +128,8 @@ Jika UFW aktif di VPS, izinkan SSH, HTTP, dan HTTPS:
 ```bash
 sudo ufw allow OpenSSH
 sudo ufw allow 'Nginx Full'
-# Jika akses langsung ke port 8080 tanpa reverse proxy:
-# sudo ufw allow 8080/tcp
+# Jika akses langsung ke port 3105 tanpa reverse proxy:
+# sudo ufw allow 3105/tcp
 sudo ufw status
 ```
 
@@ -150,7 +150,7 @@ Karena proyek ini memakai `firebase-applet-config.json` (project `round-era-c7jc
 | Masalah | Solusi |
 |---|---|
 | Container tidak jalan / unhealthy | Cek `docker compose logs -f atlaspedia` |
-| Port 8080 sudah terpakai | Jalankan dengan port lain: `APP_PORT=8081 docker compose up -d --build` |
+| Port 3105 sudah terpakai | Jalankan dengan port lain: `APP_PORT=3106 docker compose up -d --build` |
 | Gambar game / peta tidak muncul | Pastikan folder `/src/assets/images/` ada di dalam `dist/` dan tidak terblokir aturan Nginx |
 | Login Google gagal (`auth/unauthorized-domain`) | Tambahkan domain/IP VPS ke Firebase Console → Authorized domains |
 | Update web tidak muncul di browser | Hard refresh (`Ctrl+Shift+R`); `index.html` sudah diset `no-cache` di `nginx.conf` |

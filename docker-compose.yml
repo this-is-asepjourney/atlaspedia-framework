@@ -6,9 +6,9 @@ services:
     container_name: atlaspedia-web
     restart: unless-stopped
     ports:
-      # Default 8080 agar aman jika VPS sudah memakai port 80/443 (reverse proxy).
-      # Ubah ke "80:80" atau jalankan dengan APP_PORT=80 jika ingin langsung di port 80.
-      - "${APP_PORT:-8080}:80"
+      # Default 3105 (mengikuti pola 310x homelab) agar tidak bentrok dengan nextcloud (8080), cadvisor (8081), dll.
+      # Bisa diganti lewat env var APP_PORT jika perlu.
+      - "${APP_PORT:-3105}:80"
     healthcheck:
       test: ["CMD-SHELL", "wget -qO- http://127.0.0.1/healthz > /dev/null || exit 1"]
       interval: 30s
