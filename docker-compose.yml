@@ -1,0 +1,17 @@
+services:
+  atlaspedia:
+    build:
+      context: .
+      dockerfile: Dockerfile
+    container_name: atlaspedia-web
+    restart: unless-stopped
+    ports:
+      # Default 8080 agar aman jika VPS sudah memakai port 80/443 (reverse proxy).
+      # Ubah ke "80:80" atau jalankan dengan APP_PORT=80 jika ingin langsung di port 80.
+      - "${APP_PORT:-8080}:80"
+    healthcheck:
+      test: ["CMD-SHELL", "wget -qO- http://127.0.0.1/healthz > /dev/null || exit 1"]
+      interval: 30s
+      timeout: 3s
+      retries: 3
+      start_period: 5s
