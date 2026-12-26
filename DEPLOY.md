@@ -35,8 +35,51 @@ Secara default aplikasi berjalan di port **3105** (`http://IP_VPS:3105`).
   curl -I http://127.0.0.1:3105/healthz
   ```
 
-### 3. Pasang Domain & HTTPS (Nginx Reverse Proxy + Certbot)
-Jika memakai domain sendiri (mis. `atlaspedia.domainmu.com`), arahkan DNS **A Record** domain ke IP VPS, lalu pasang Nginx + Certbot di host VPS:
+### 3. Pasang Domain & HTTPS (`atlaspedia.homelabfa.online`)
+
+#### Skenario 3A: Menggunakan `homelab_router` (Nginx Docker di port 80/443)
+Karena port `80` dan `443` sudah dipakai container `homelab_router`, tambahkan blok server berikut ke konfigurasi Nginx milik `homelab_router` (sesuaikan path sertifikat SSL yang dipakai di homelab Anda):
+
+```nginx
+server {
+    listen 80;
+    listen [::]:80;
+    server_name atlaspedia.homelabfa.online;
+    return 301 https://$host$request_uri;
+}
+
+server {
+    listen 443 ssl;
+    listen [::]:443 ssl;
+    http2 on;
+    server_name atlaspedia.homelabfa.online;
+
+    # Sesuaikan dengan path sertifikat wildcard/domain homelabfa.online Anda
+    ssl_certificate     /etc/nginx/certs/homelabfa.online.crt;
+    ssl_certificate_key /etc/nginx/certs/homelabfa.online.key;
+
+    location / {
+        proxy_pass http://192.168.25.105:3105;
+        proxy_http_version 1.1;
+        proxy_set_header Host $host;
+        proxy_set_header X-Real-IP $remote_addr;
+        proxy_set_header X-Forwarded-For $proxy_add_x_forwarded_for;
+        proxy_set_header X-Forwarded-Proto $scheme;
+        proxy_set_header Upgrade $http_upgrade;
+        proxy_set_header Connection "upgrade";
+    }
+}
+```
+
+> Jika `homelab_router` dan `atlaspedia-web` berada di satu Docker network, `proxy_pass` bisa diganti menjadi `http://atlaspedia-web:80;`.
+
+Pastikan juga DNS `atlaspedia.homelabfa.online` mengarah ke IP server (`192.168.25.105` di CoreDNS `homelab_dns`, atau IP publik/tunnel jika diakses dari luar jaringan). Lalu reload router:
+```bash
+docker exec homelab_router nginx -t && docker exec homelab_router nginx -s reload
+```
+
+#### Skenario 3B: Nginx Host + Certbot (tanpa `homelab_router`)
+Jika memakai Nginx langsung di host VPS, arahkan DNS **A Record** `atlaspedia.homelabfa.online` ke IP VPS, lalu pasang Nginx + Certbot:
 
 ```bash
 sudo apt update && sudo apt install -y nginx certbot python3-certbot-nginx
@@ -44,7 +87,7 @@ sudo tee /etc/nginx/sites-available/atlaspedia > /dev/null <<'EOF'
 server {
     listen 80;
     listen [::]:80;
-    server_name atlaspedia.domainmu.com;
+    server_name atlaspedia.homelabfa.online;
 
     location / {
         proxy_pass http://127.0.0.1:3105;
@@ -59,7 +102,7 @@ EOF
 
 sudo ln -sf /etc/nginx/sites-available/atlaspedia /etc/nginx/sites-enabled/atlaspedia
 sudo nginx -t && sudo systemctl reload nginx
-sudo certbot --nginx -d atlaspedia.domainmu.com
+sudo certbot --nginx -d atlaspedia.homelabfa.online
 ```
 
 ### 4. Cara Update / Redeploy (Docker)
@@ -97,7 +140,7 @@ sudo chown -R www-data:www-data /var/www/atlaspedia
 
 sudo cp nginx.conf /etc/nginx/sites-available/atlaspedia
 # Sesuaikan server_name dan root menjadi /var/www/atlaspedia
-sudo sed -i 's|server_name _;|server_name atlaspedia.domainmu.com;|' /etc/nginx/sites-available/atlaspedia
+sudo sed -i 's|server_name atlaspedia.homelabfa.online localhost 127.0.0.1;|server_name atlaspedia.homelabfa.online;|' /etc/nginx/sites-available/atlaspedia
 sudo sed -i 's|root /usr/share/nginx/html;|root /var/www/atlaspedia;|' /etc/nginx/sites-available/atlaspedia
 
 sudo ln -sf /etc/nginx/sites-available/atlaspedia /etc/nginx/sites-enabled/atlaspedia
@@ -107,7 +150,7 @@ sudo nginx -t && sudo systemctl reload nginx
 
 Aktifkan HTTPS:
 ```bash
-sudo certbot --nginx -d atlaspedia.domainmu.com
+sudo certbot --nginx -d atlaspedia.homelabfa.online
 ```
 
 ### 4. Cara Update / Redeploy (Non-Docker)
@@ -139,7 +182,7 @@ sudo ufw status
 
 Karena proyek ini memakai `firebase-applet-config.json` (project `round-era-c7jcg`) dengan **Google Sign-In (`signInWithPopup`)**:
 1. Buka **Firebase Console** → proyek yang dipakai → **Authentication** → **Settings** → **Authorized domains**.
-2. Tambahkan domain (atau IP publik VPS jika belum pakai domain) tempat website di-host, misalnya `atlaspedia.domainmu.com`.
+2. Tambahkan domain `atlaspedia.homelabfa.online` (dan IP publik VPS jika perlu diakses langsung) di daftar **Authorized domains**.
 3. Jika domain belum ditambahkan, tombol login Google akan gagal dengan error `auth/unauthorized-domain`.
 4. `nginx.conf` sudah disetel dengan `Cross-Origin-Opener-Policy: same-origin-allow-popups` agar popup login Google tidak diblokir browser.
 
